@@ -3,7 +3,9 @@ package collector
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/huaweicloud/golangsdk"
@@ -489,6 +491,22 @@ func getAllServer(c *Config) (*[]servers.Server, error) {
 	client, err := openstack.NewComputeV2(c.HwClient, golangsdk.EndpointOpts{
 		Region: c.Region,
 	})
+	var multiple openstack.ErrMultipleMatchingEndpointsV3
+	if errors.As(err, &multiple) {
+		for _, endpoint := range multiple.Endpoints {
+			u, parseErr := url.Parse(endpoint.URL)
+			if parseErr != nil || !strings.HasPrefix(u.Hostname(), "ecs.") {
+				continue
+			}
+			client = &golangsdk.ServiceClient{
+				ProviderClient: c.HwClient,
+				Endpoint:       golangsdk.NormalizeURL(endpoint.URL),
+				Type:           "compute",
+			}
+			err = nil
+			break
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
